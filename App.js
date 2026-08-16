@@ -7,192 +7,137 @@ import {
   TouchableOpacity,
   ScrollView,
   SafeAreaView,
-  Platform,
+  StatusBar,
   Modal,
+  Alert
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import DateTimePicker from '@react-native-community/datetimepicker';
 
-// Dictionnaire bilingue FR / EN
-const translations = {
+const TRANSLATIONS = {
   fr: {
-    appTitle: '⏱️ Trackr',
-    newCounter: 'Nouveau Compteur',
-    titlePlaceholder: 'Titre (ex: Arrêt du tabac, Début du projet...)',
-    startDateLabel: '📅 Date de départ',
-    startTimeLabel: '🕒 Heure de départ',
-    nowBtn: '⚡ Maintenant',
-    startCounterBtn: 'Démarrer le compteur',
-    startedOn: 'Démarré le',
-    days: 'JOURS',
-    hours: 'HEURES',
-    mins: 'MIN',
-    secs: 'SEC',
-    editModalTitle: 'Modifier le compteur',
-    editTitlePlaceholder: 'Titre',
-    dateLabel: '📅 Date',
-    timeLabel: '🕒 Heure',
-    cancelBtn: 'Annuler',
-    saveBtn: 'Enregistrer',
+    tabTime: 'Durée',
+    tabCounter: 'Occurrences',
+    titleTime: 'Trackr - Durée',
+    titleCounter: 'Trackr - Occurrences',
+    addTimer: '+ Nouveau compteur de temps',
+    addCounter: '+ Nouveau compteur d\'occurrences',
+    modalTitleTime: 'Nouveau compteur de temps',
+    modalTitleCounter: 'Nouveau compteur d\'occurrences',
+    editTitleTime: 'Modifier le compteur',
+    namePlaceholder: 'Nom de l\'événement (ex: Sans café)',
+    counterPlaceholder: 'Nom de l\'événement (ex: Verres d\'eau)',
+    datePlaceholder: 'Date et heure (AAAA-MM-JJ HH:mm)',
+    initialValuePlaceholder: 'Valeur initiale (défaut: 0)',
+    stepPlaceholder: 'Pas d\'incrément (défaut: 1)',
+    useNow: 'Prendre l\'heure actuelle',
+    save: 'Enregistrer',
+    cancel: 'Annuler',
+    delete: 'Supprimer',
+    reset: 'Réinitialiser',
+    edit: 'Modifier',
+    days: 'j',
+    hours: 'h',
+    minutes: 'm',
+    seconds: 's',
+    totalOccurrences: 'Total :',
   },
   en: {
-    appTitle: '⏱️ Trackr',
-    newCounter: 'New Counter',
-    titlePlaceholder: 'Title (e.g. Quit smoking, Project kickoff...)',
-    startDateLabel: '📅 Start Date',
-    startTimeLabel: '🕒 Start Time',
-    nowBtn: '⚡ Now',
-    startCounterBtn: 'Start Counter',
-    startedOn: 'Started on',
-    days: 'DAYS',
-    hours: 'HOURS',
-    mins: 'MIN',
-    secs: 'SEC',
-    editModalTitle: 'Edit Counter',
-    editTitlePlaceholder: 'Title',
-    dateLabel: '📅 Date',
-    timeLabel: '🕒 Time',
-    cancelBtn: 'Cancel',
-    saveBtn: 'Save',
-  },
+    tabTime: 'Time',
+    tabCounter: 'Counters',
+    titleTime: 'Trackr - Time',
+    titleCounter: 'Trackr - Counters',
+    addTimer: '+ New Time Tracker',
+    addCounter: '+ New Occurrence Tracker',
+    modalTitleTime: 'New Time Tracker',
+    modalTitleCounter: 'New Occurrence Tracker',
+    editTitleTime: 'Edit Tracker',
+    namePlaceholder: 'Event name (e.g. No coffee)',
+    counterPlaceholder: 'Event name (e.g. Glasses of water)',
+    datePlaceholder: 'Date and time (YYYY-MM-DD HH:mm)',
+    initialValuePlaceholder: 'Initial count (default: 0)',
+    stepPlaceholder: 'Step amount (default: 1)',
+    useNow: 'Use current time',
+    save: 'Save',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    reset: 'Reset',
+    edit: 'Edit',
+    days: 'd',
+    hours: 'h',
+    minutes: 'm',
+    seconds: 's',
+    totalOccurrences: 'Total:',
+  }
 };
 
 export default function App() {
   const [lang, setLang] = useState('fr');
-  const [title, setTitle] = useState('');
-  const [startDate, setStartDate] = useState(new Date());
+  const [activeTab, setActiveTab] = useState('time'); // 'time' | 'counter'
 
-  // Sélecteurs mobiles (iOS/Android)
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [showTimePicker, setShowTimePicker] = useState(false);
+  // Time Trackers State
+  const [timers, setTimers] = useState([]);
+  const [timeNow, setTimeNow] = useState(Date.now());
+  const [isTimeModalVisible, setIsTimeModalVisible] = useState(false);
+  const [editingTimerId, setEditingTimerId] = useState(null);
+  const [timerTitle, setTimerTitle] = useState('');
+  const [timerDateInput, setTimerDateInput] = useState('');
 
-  // Modification
-  const [editingId, setEditingId] = useState(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editDate, setEditDate] = useState(new Date());
-  const [showEditDatePicker, setShowEditDatePicker] = useState(false);
-  const [showEditTimePicker, setShowEditTimePicker] = useState(false);
-
+  // Occurrence Trackers State
   const [counters, setCounters] = useState([]);
-  const [currentTime, setCurrentTime] = useState(new Date());
+  const [isCounterModalVisible, setIsCounterModalVisible] = useState(false);
+  const [counterTitle, setCounterTitle] = useState('');
+  const [counterInitialVal, setCounterInitialVal] = useState('0');
+  const [counterStep, setCounterStep] = useState('1');
 
-  const t = translations[lang];
+  const t = TRANSLATIONS[lang];
 
+  // Chargement initial
   useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    loadCounters();
-    loadLang();
-    return () => clearInterval(timer);
+    loadData();
+    const interval = setInterval(() => setTimeNow(Date.now()), 1000);
+    return () => clearInterval(interval);
   }, []);
 
-  const saveCounters = async (newCounters) => {
+  const loadData = async () => {
     try {
-      setCounters(newCounters);
-      await AsyncStorage.setItem('saved_counters', JSON.stringify(newCounters));
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const loadCounters = async () => {
-    try {
-      const data = await AsyncStorage.getItem('saved_counters');
-      if (data) setCounters(JSON.parse(data));
+      const savedLang = await AsyncStorage.getItem('@trackr_lang');
+      const savedTimers = await AsyncStorage.getItem('@trackr_timers');
+      const savedCounters = await AsyncStorage.getItem('@trackr_counters');
+      if (savedLang) setLang(savedLang);
+      if (savedTimers) setTimers(JSON.parse(savedTimers));
+      if (savedCounters) setCounters(JSON.parse(savedCounters));
     } catch (e) {
       console.error(e);
     }
   };
 
   const toggleLanguage = async () => {
-    const nextLang = lang === 'fr' ? 'en' : 'fr';
-    setLang(nextLang);
-    try {
-      await AsyncStorage.setItem('app_lang', nextLang);
-    } catch (e) {
-      console.error(e);
-    }
+    const newLang = lang === 'fr' ? 'en' : 'fr';
+    setLang(newLang);
+    await AsyncStorage.setItem('@trackr_lang', newLang);
   };
 
-  const loadLang = async () => {
-    try {
-      const savedLang = await AsyncStorage.getItem('app_lang');
-      if (savedLang) setLang(savedLang);
-    } catch (e) {
-      console.error(e);
-    }
+  // Sauvegardes
+  const saveTimersToStorage = async (data) => {
+    setTimers(data);
+    await AsyncStorage.setItem('@trackr_timers', JSON.stringify(data));
   };
 
-  const formatDateForWeb = (d) => {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+  const saveCountersToStorage = async (data) => {
+    setCounters(data);
+    await AsyncStorage.setItem('@trackr_counters', JSON.stringify(data));
   };
 
-  const formatTimeForWeb = (d) => {
-    const hours = String(d.getHours()).padStart(2, '0');
-    const minutes = String(d.getMinutes()).padStart(2, '0');
-    return `${hours}:${minutes}`;
+  // Helpers Temps
+  const formatCurrentDateTime = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
   };
 
-  const handleWebDateChange = (dateStr, isEditing = false) => {
-    if (!dateStr) return;
-    const [y, m, d] = dateStr.split('-').map(Number);
-    const target = isEditing ? new Date(editDate) : new Date(startDate);
-    target.setFullYear(y, m - 1, d);
-    isEditing ? setEditDate(new Date(target)) : setStartDate(new Date(target));
-  };
-
-  const handleWebTimeChange = (timeStr, isEditing = false) => {
-    if (!timeStr) return;
-    const [h, min] = timeStr.split(':').map(Number);
-    const target = isEditing ? new Date(editDate) : new Date(startDate);
-    target.setHours(h, min, 0, 0);
-    isEditing ? setEditDate(new Date(target)) : setStartDate(new Date(target));
-  };
-
-  const setNow = (isEditing = false) => {
-    const rightNow = new Date();
-    if (isEditing) {
-      setEditDate(rightNow);
-    } else {
-      setStartDate(rightNow);
-    }
-  };
-
-  const addCounter = () => {
-    if (!title.trim()) return;
-    const newEntry = {
-      id: Date.now().toString(),
-      title: title.trim(),
-      date: startDate.toISOString(),
-    };
-    saveCounters([newEntry, ...counters]);
-    setTitle('');
-    setStartDate(new Date());
-  };
-
-  const openEditModal = (item) => {
-    setEditingId(item.id);
-    setEditTitle(item.title);
-    setEditDate(new Date(item.date));
-  };
-
-  const saveEdit = () => {
-    if (!editTitle.trim()) return;
-    const updated = counters.map((c) =>
-      c.id === editingId ? { ...c, title: editTitle.trim(), date: editDate.toISOString() } : c
-    );
-    saveCounters(updated);
-    setEditingId(null);
-  };
-
-  const deleteCounter = (id) => {
-    saveCounters(counters.filter((c) => c.id !== id));
-  };
-
-  const getTimeElapsed = (dateString) => {
-    const diff = Math.max(0, currentTime - new Date(dateString));
+  const calculateElapsedTime = (startDateStr) => {
+    const start = new Date(startDateStr).getTime();
+    const diff = Math.max(0, timeNow - start);
     const seconds = Math.floor((diff / 1000) % 60);
     const minutes = Math.floor((diff / (1000 * 60)) % 60);
     const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
@@ -200,307 +145,558 @@ export default function App() {
     return { days, hours, minutes, seconds };
   };
 
+  // Actions Compteurs de Temps
+  const openNewTimerModal = () => {
+    setEditingTimerId(null);
+    setTimerTitle('');
+    setTimerDateInput(formatCurrentDateTime());
+    setIsTimeModalVisible(true);
+  };
+
+  const openEditTimerModal = (timer) => {
+    setEditingTimerId(timer.id);
+    setTimerTitle(timer.title);
+    const d = new Date(timer.startDate);
+    const pad = (n) => String(n).padStart(2, '0');
+    setTimerDateInput(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`);
+    setIsTimeModalVisible(true);
+  };
+
+  const handleSaveTimer = () => {
+    if (!timerTitle.trim()) return;
+    const parsedDate = new Date(timerDateInput.replace(' ', 'T'));
+    if (isNaN(parsedDate.getTime())) {
+      Alert.alert('Format invalide', 'Utilisez le format AAAA-MM-JJ HH:mm');
+      return;
+    }
+
+    if (editingTimerId) {
+      const updated = timers.map((item) =>
+        item.id === editingTimerId ? { ...item, title: timerTitle, startDate: parsedDate.toISOString() } : item
+      );
+      saveTimersToStorage(updated);
+    } else {
+      const newTimer = {
+        id: Date.now().toString(),
+        title: timerTitle,
+        startDate: parsedDate.toISOString(),
+      };
+      saveTimersToStorage([...timers, newTimer]);
+    }
+    setIsTimeModalVisible(false);
+  };
+
+  const deleteTimer = (id) => {
+    const updated = timers.filter((t) => t.id !== id);
+    saveTimersToStorage(updated);
+  };
+
+  // Actions Compteurs d'Occurrences
+  const openNewCounterModal = () => {
+    setCounterTitle('');
+    setCounterInitialVal('0');
+    setCounterStep('1');
+    setIsCounterModalVisible(true);
+  };
+
+  const handleSaveCounter = () => {
+    if (!counterTitle.trim()) return;
+    const count = parseInt(counterInitialVal, 10) || 0;
+    const step = parseInt(counterStep, 10) || 1;
+    const newCounter = {
+      id: Date.now().toString(),
+      title: counterTitle,
+      count: count,
+      step: step,
+      history: [Date.now()],
+    };
+    saveCountersToStorage([...counters, newCounter]);
+    setIsCounterModalVisible(false);
+  };
+
+  const incrementCounter = (id) => {
+    const updated = counters.map((c) =>
+      c.id === id ? { ...c, count: c.count + (c.step || 1), history: [...(c.history || []), Date.now()] } : c
+    );
+    saveCountersToStorage(updated);
+  };
+
+  const decrementCounter = (id) => {
+    const updated = counters.map((c) =>
+      c.id === id ? { ...c, count: Math.max(0, c.count - (c.step || 1)) } : c
+    );
+    saveCountersToStorage(updated);
+  };
+
+  const resetCounter = (id) => {
+    const updated = counters.map((c) =>
+      c.id === id ? { ...c, count: 0 } : c
+    );
+    saveCountersToStorage(updated);
+  };
+
+  const deleteCounter = (id) => {
+    const updated = counters.filter((c) => c.id !== id);
+    saveCountersToStorage(updated);
+  };
+
   return (
     <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" />
+
+      {/* Barre supérieure : Header & Sélecteur de langue */}
+      <View style={styles.topBar}>
+        <Text style={styles.headerTitle}>
+          {activeTab === 'time' ? t.titleTime : t.titleCounter}
+        </Text>
+        <TouchableOpacity style={styles.langButton} onPress={toggleLanguage}>
+          <Text style={styles.langText}>{lang === 'fr' ? '🇬🇧 EN' : '🇫🇷 FR'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Onglets de navigation principale */}
+      <View style={styles.tabContainer}>
+        <TouchableOpacity
+          style={[styles.tabButton, activeTab === 'time' && styles.tabButtonActive]}
+          onPress={() => setActiveTab('time')}
+        >
+          <Text style={[styles.tabText, activeTab === 'time' && styles.tabTextActive]}>
+            ⏱️ {t.tabTime}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tabButton, activeTab === 'counter' && styles.tabButtonActive]}
+          onPress={() => setActiveTab('counter')}
+        >
+          <Text style={[styles.tabText, activeTab === 'counter' && styles.tabTextActive]}>
+            🔢 {t.tabCounter}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* En-tête avec bouton de langue */}
-        <View style={styles.topHeaderRow}>
-          <Text style={styles.appTitle}>{t.appTitle}</Text>
-          <TouchableOpacity style={styles.langButton} onPress={toggleLanguage}>
-            <Text style={styles.langButtonText}>{lang === 'fr' ? '🇬🇧 EN' : '🇫🇷 FR'}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Formulaire d'ajout */}
-        <View style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Text style={styles.cardHeader}>{t.newCounter}</Text>
-            <TouchableOpacity style={styles.nowSmallBtn} onPress={() => setNow(false)}>
-              <Text style={styles.nowSmallBtnText}>{t.nowBtn}</Text>
+        {/* VUE 1 : Compteurs de Temps */}
+        {activeTab === 'time' && (
+          <>
+            <TouchableOpacity style={styles.addButton} onPress={openNewTimerModal}>
+              <Text style={styles.addButtonText}>{t.addTimer}</Text>
             </TouchableOpacity>
-          </View>
 
-          <TextInput
-            style={styles.input}
-            placeholder={t.titlePlaceholder}
-            placeholderTextColor="#888"
-            value={title}
-            onChangeText={setTitle}
-          />
+            {timers.map((timer) => {
+              const elapsed = calculateElapsedTime(timer.startDate);
+              return (
+                <View key={timer.id} style={styles.card}>
+                  <View style={styles.cardHeader}>
+                    <Text style={styles.cardTitle}>{timer.title}</Text>
+                    <View style={styles.actionRow}>
+                      <TouchableOpacity onPress={() => openEditTimerModal(timer)} style={styles.actionBtn}>
+                        <Text style={styles.actionBtnText}>✏️</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => deleteTimer(timer.id)} style={styles.actionBtn}>
+                        <Text style={styles.actionBtnText}>🗑️</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  <View style={styles.timeGrid}>
+                    <View style={styles.timeBlock}>
+                      <Text style={styles.timeNumber}>{elapsed.days}</Text>
+                      <Text style={styles.timeUnit}>{t.days}</Text>
+                    </View>
+                    <View style={styles.timeBlock}>
+                      <Text style={styles.timeNumber}>{elapsed.hours}</Text>
+                      <Text style={styles.timeUnit}>{t.hours}</Text>
+                    </View>
+                    <View style={styles.timeBlock}>
+                      <Text style={styles.timeNumber}>{elapsed.minutes}</Text>
+                      <Text style={styles.timeUnit}>{t.minutes}</Text>
+                    </View>
+                    <View style={styles.timeBlock}>
+                      <Text style={styles.timeNumber}>{elapsed.seconds}</Text>
+                      <Text style={styles.timeUnit}>{t.seconds}</Text>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+          </>
+        )}
 
-          <View style={styles.row}>
-            {Platform.OS === 'web' ? (
-              <>
-                <View style={styles.webPickerWrapper}>
-                  <Text style={styles.pickerLabel}>{t.startDateLabel}</Text>
-                  <input
-                    type="date"
-                    value={formatDateForWeb(startDate)}
-                    onChange={(e) => handleWebDateChange(e.target.value)}
-                    style={webInputStyle}
-                  />
+        {/* VUE 2 : Compteurs d'Occurrences */}
+        {activeTab === 'counter' && (
+          <>
+            <TouchableOpacity style={styles.addButton} onPress={openNewCounterModal}>
+              <Text style={styles.addButtonText}>{t.addCounter}</Text>
+            </TouchableOpacity>
+
+            {counters.map((c) => (
+              <View key={c.id} style={styles.card}>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.cardTitle}>{c.title}</Text>
+                  <View style={styles.actionRow}>
+                    <TouchableOpacity onPress={() => resetCounter(c.id)} style={styles.actionBtn}>
+                      <Text style={styles.actionBtnText}>🔄</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => deleteCounter(c.id)} style={styles.actionBtn}>
+                      <Text style={styles.actionBtnText}>🗑️</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-                <View style={styles.webPickerWrapper}>
-                  <Text style={styles.pickerLabel}>{t.startTimeLabel}</Text>
-                  <input
-                    type="time"
-                    value={formatTimeForWeb(startDate)}
-                    onChange={(e) => handleWebTimeChange(e.target.value)}
-                    style={webInputStyle}
-                  />
-                </View>
-              </>
-            ) : (
-              <>
-                <TouchableOpacity style={styles.buttonSecondary} onPress={() => setShowDatePicker(true)}>
-                  <Text style={styles.buttonSecondaryText}>📅 {startDate.toLocaleDateString()}</Text>
+
+                {/* Grand affichage & bouton d'incrémentation rapide */}
+                <TouchableOpacity
+                  style={styles.tapArea}
+                  activeOpacity={0.7}
+                  onPress={() => incrementCounter(c.id)}
+                >
+                  <Text style={styles.counterBigNumber}>{c.count}</Text>
+                  <Text style={styles.tapHint}>+ Appuyer pour ajouter {c.step > 1 ? `(${c.step})` : ''}</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.buttonSecondary} onPress={() => setShowTimePicker(true)}>
-                  <Text style={styles.buttonSecondaryText}>
-                    🕒 {startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
-
-          {/* Pickers natifs iOS / Android */}
-          {showDatePicker && (
-            <DateTimePicker
-              value={startDate}
-              mode="date"
-              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              onChange={(event, selectedDate) => {
-                setShowDatePicker(false);
-                if (selectedDate) {
-                  const updated = new Date(startDate);
-                  updated.setFullYear(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
-                  setStartDate(updated);
-                }
-              }}
-            />
-          )}
-
-          {showTimePicker && (
-            <DateTimePicker
-              value={startDate}
-              mode="time"
-              is24Hour={true}
-              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              onChange={(event, selectedDate) => {
-                setShowTimePicker(false);
-                if (selectedDate) {
-                  const updated = new Date(startDate);
-                  updated.setHours(selectedDate.getHours(), selectedDate.getMinutes());
-                  setStartDate(updated);
-                }
-              }}
-            />
-          )}
-
-          <TouchableOpacity style={styles.buttonPrimary} onPress={addCounter}>
-            <Text style={styles.buttonPrimaryText}>{t.startCounterBtn}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Liste des compteurs */}
-        {counters.map((item) => {
-          const { days, hours, minutes, seconds } = getTimeElapsed(item.date);
-          return (
-            <View key={item.id} style={styles.counterCard}>
-              <View style={styles.counterHeader}>
-                <Text style={styles.counterTitle}>{item.title}</Text>
-                <View style={styles.actionsRow}>
-                  <TouchableOpacity onPress={() => openEditModal(item)} style={styles.actionBtn}>
-                    <Text style={styles.editBtn}>✏️</Text>
+                {/* Boutons de contrôle rapide */}
+                <View style={styles.counterFooterControls}>
+                  <TouchableOpacity
+                    style={styles.counterMinusBtn}
+                    onPress={() => decrementCounter(c.id)}
+                  >
+                    <Text style={styles.counterMinusText}>- {c.step || 1}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => deleteCounter(item.id)} style={styles.actionBtn}>
-                    <Text style={styles.deleteBtn}>✕</Text>
+                  <TouchableOpacity
+                    style={styles.counterPlusBtn}
+                    onPress={() => incrementCounter(c.id)}
+                  >
+                    <Text style={styles.counterPlusText}>+ {c.step || 1}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
-
-              <Text style={styles.sinceDate}>
-                {t.startedOn} {new Date(item.date).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US', { dateStyle: 'short', timeStyle: 'short' })}
-              </Text>
-
-              <View style={styles.grid}>
-                <View style={styles.unitBox}>
-                  <Text style={styles.unitValue}>{days}</Text>
-                  <Text style={styles.unitLabel}>{t.days}</Text>
-                </View>
-                <View style={styles.unitBox}>
-                  <Text style={styles.unitValue}>{hours}</Text>
-                  <Text style={styles.unitLabel}>{t.hours}</Text>
-                </View>
-                <View style={styles.unitBox}>
-                  <Text style={styles.unitValue}>{minutes}</Text>
-                  <Text style={styles.unitLabel}>{t.mins}</Text>
-                </View>
-                <View style={styles.unitBox}>
-                  <Text style={styles.unitValue}>{seconds}</Text>
-                  <Text style={styles.unitLabel}>{t.secs}</Text>
-                </View>
-              </View>
-            </View>
-          );
-        })}
-
-        {/* Fenêtre Modale de modification */}
-        <Modal visible={editingId !== null} transparent={true} animationType="fade">
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalCard}>
-              <View style={styles.cardHeaderRow}>
-                <Text style={styles.modalTitle}>{t.editModalTitle}</Text>
-                <TouchableOpacity style={styles.nowSmallBtn} onPress={() => setNow(true)}>
-                  <Text style={styles.nowSmallBtnText}>{t.nowBtn}</Text>
-                </TouchableOpacity>
-              </View>
-
-              <TextInput
-                style={styles.input}
-                placeholder={t.editTitlePlaceholder}
-                placeholderTextColor="#888"
-                value={editTitle}
-                onChangeText={setEditTitle}
-              />
-
-              <View style={styles.row}>
-                {Platform.OS === 'web' ? (
-                  <>
-                    <View style={styles.webPickerWrapper}>
-                      <Text style={styles.pickerLabel}>{t.dateLabel}</Text>
-                      <input
-                        type="date"
-                        value={formatDateForWeb(editDate)}
-                        onChange={(e) => handleWebDateChange(e.target.value, true)}
-                        style={webInputStyle}
-                      />
-                    </View>
-                    <View style={styles.webPickerWrapper}>
-                      <Text style={styles.pickerLabel}>{t.timeLabel}</Text>
-                      <input
-                        type="time"
-                        value={formatTimeForWeb(editDate)}
-                        onChange={(e) => handleWebTimeChange(e.target.value, true)}
-                        style={webInputStyle}
-                      />
-                    </View>
-                  </>
-                ) : (
-                  <>
-                    <TouchableOpacity style={styles.buttonSecondary} onPress={() => setShowEditDatePicker(true)}>
-                      <Text style={styles.buttonSecondaryText}>📅 {editDate.toLocaleDateString()}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.buttonSecondary} onPress={() => setShowEditTimePicker(true)}>
-                      <Text style={styles.buttonSecondaryText}>
-                        🕒 {editDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </Text>
-                    </TouchableOpacity>
-                  </>
-                )}
-              </View>
-
-              {showEditDatePicker && (
-                <DateTimePicker
-                  value={editDate}
-                  mode="date"
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={(event, selectedDate) => {
-                    setShowEditDatePicker(false);
-                    if (selectedDate) {
-                      const updated = new Date(editDate);
-                      updated.setFullYear(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
-                      setEditDate(updated);
-                    }
-                  }}
-                />
-              )}
-
-              {showEditTimePicker && (
-                <DateTimePicker
-                  value={editDate}
-                  mode="time"
-                  is24Hour={true}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={(event, selectedDate) => {
-                    setShowEditTimePicker(false);
-                    if (selectedDate) {
-                      const updated = new Date(editDate);
-                      updated.setHours(selectedDate.getHours(), selectedDate.getMinutes());
-                      setEditDate(updated);
-                    }
-                  }}
-                />
-              )}
-
-              <View style={styles.modalButtonsRow}>
-                <TouchableOpacity style={styles.btnCancel} onPress={() => setEditingId(null)}>
-                  <Text style={styles.buttonSecondaryText}>{t.cancelBtn}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.btnConfirm} onPress={saveEdit}>
-                  <Text style={styles.buttonPrimaryText}>{t.saveBtn}</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
+            ))}
+          </>
+        )}
       </ScrollView>
+
+      {/* Modale d'ajout / modification de compteur de temps */}
+      <Modal visible={isTimeModalVisible} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalHeader}>
+              {editingTimerId ? t.editTitleTime : t.modalTitleTime}
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder={t.namePlaceholder}
+              placeholderTextColor="#888"
+              value={timerTitle}
+              onChangeText={setTimerTitle}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder={t.datePlaceholder}
+              placeholderTextColor="#888"
+              value={timerDateInput}
+              onChangeText={setTimerDateInput}
+            />
+            <TouchableOpacity
+              style={styles.quickDateBtn}
+              onPress={() => setTimerDateInput(formatCurrentDateTime())}
+            >
+              <Text style={styles.quickDateText}>⚡ {t.useNow}</Text>
+            </TouchableOpacity>
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={[styles.btn, styles.cancelBtn]}
+                onPress={() => setIsTimeModalVisible(false)}
+              >
+                <Text style={styles.btnText}>{t.cancel}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.btn, styles.saveBtn]}
+                onPress={handleSaveTimer}
+              >
+                <Text style={styles.btnText}>{t.save}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modale de création de compteur d'occurrences */}
+      <Modal visible={isCounterModalVisible} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalHeader}>{t.modalTitleCounter}</Text>
+            <TextInput
+              style={styles.input}
+              placeholder={t.counterPlaceholder}
+              placeholderTextColor="#888"
+              value={counterTitle}
+              onChangeText={setCounterTitle}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder={t.initialValuePlaceholder}
+              placeholderTextColor="#888"
+              keyboardType="numeric"
+              value={counterInitialVal}
+              onChangeText={setCounterInitialVal}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder={t.stepPlaceholder}
+              placeholderTextColor="#888"
+              keyboardType="numeric"
+              value={counterStep}
+              onChangeText={setCounterStep}
+            />
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={[styles.btn, styles.cancelBtn]}
+                onPress={() => setIsCounterModalVisible(false)}
+              >
+                <Text style={styles.btnText}>{t.cancel}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.btn, styles.saveBtn]}
+                onPress={handleSaveCounter}
+              >
+                <Text style={styles.btnText}>{t.save}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
-const webInputStyle = {
-  backgroundColor: '#3A506B',
-  color: '#FFFFFF',
-  border: 'none',
-  borderRadius: 8,
-  padding: '10px',
-  fontSize: '14px',
-  fontWeight: '600',
-  width: '100%',
-  boxSizing: 'border-box',
-  cursor: 'pointer',
-  outline: 'none',
-};
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0B132B' },
-  scrollContent: { padding: 20, paddingTop: 30, maxWidth: 650, alignSelf: 'center', width: '100%' },
-  topHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  appTitle: { fontSize: 28, fontWeight: 'bold', color: '#FFFFFF' },
-  langButton: { backgroundColor: '#1C2541', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#3A506B' },
-  langButtonText: { color: '#48CAE4', fontWeight: 'bold', fontSize: 13 },
-  card: { backgroundColor: '#1C2541', borderRadius: 16, padding: 18, marginBottom: 25 },
-  cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  cardHeader: { fontSize: 16, fontWeight: 'bold', color: '#48CAE4' },
-  nowSmallBtn: { backgroundColor: '#0077B6', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
-  nowSmallBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: 'bold' },
-  input: { backgroundColor: '#0B132B', color: '#FFF', padding: 14, borderRadius: 10, marginBottom: 14, fontSize: 15 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14, gap: 10 },
-  webPickerWrapper: { flex: 1 },
-  pickerLabel: { color: '#8D99AE', fontSize: 11, fontWeight: '600', marginBottom: 5 },
-  buttonSecondary: { flex: 1, backgroundColor: '#3A506B', padding: 14, borderRadius: 10, alignItems: 'center' },
-  buttonSecondaryText: { color: '#FFF', fontWeight: '600' },
-  buttonPrimary: { backgroundColor: '#00B4D8', padding: 14, borderRadius: 10, alignItems: 'center', marginTop: 5 },
-  buttonPrimaryText: { color: '#FFF', fontWeight: 'bold', fontSize: 15 },
-  counterCard: { backgroundColor: '#1C2541', borderRadius: 16, padding: 16, marginBottom: 15, borderWidth: 1, borderColor: '#3A506B' },
-  counterHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  counterTitle: { fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' },
-  actionsRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  actionBtn: { padding: 4 },
-  editBtn: { fontSize: 16 },
-  deleteBtn: { color: '#FF5C5C', fontSize: 18, fontWeight: 'bold' },
-  sinceDate: { color: '#8D99AE', fontSize: 12, marginBottom: 12, marginTop: 2 },
-  grid: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  unitBox: { flex: 1, backgroundColor: '#0B132B', paddingVertical: 12, borderRadius: 10, alignItems: 'center' },
-  unitValue: { fontSize: 20, fontWeight: 'bold', color: '#48CAE4' },
-  unitLabel: { fontSize: 9, color: '#8D99AE', fontWeight: '700', marginTop: 2 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  modalCard: { backgroundColor: '#1C2541', borderRadius: 16, padding: 20, width: '100%', maxWidth: 450 },
-  modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#48CAE4' },
-  modalButtonsRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 15 },
-  btnCancel: { flex: 1, backgroundColor: '#3A506B', padding: 12, borderRadius: 10, alignItems: 'center' },
-  btnConfirm: { flex: 1, backgroundColor: '#00B4D8', padding: 12, borderRadius: 10, alignItems: 'center' },
+  container: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+  },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 10,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#F8FAFC',
+  },
+  langButton: {
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  langText: {
+    color: '#F8FAFC',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  tabContainer: {
+    flexDirection: 'row',
+    marginHorizontal: 20,
+    marginVertical: 10,
+    backgroundColor: '#1E293B',
+    borderRadius: 12,
+    padding: 4,
+  },
+  tabButton: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 8,
+  },
+  tabButtonActive: {
+    backgroundColor: '#3B82F6',
+  },
+  tabText: {
+    color: '#94A3B8',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  tabTextActive: {
+    color: '#FFFFFF',
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 30,
+  },
+  addButton: {
+    backgroundColor: '#2563EB',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginVertical: 14,
+  },
+  addButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  card: {
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#F8FAFC',
+    flex: 1,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  actionBtn: {
+    padding: 6,
+  },
+  actionBtnText: {
+    fontSize: 16,
+  },
+  timeGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  timeBlock: {
+    backgroundColor: '#0F172A',
+    paddingVertical: 12,
+    borderRadius: 10,
+    flex: 1,
+    marginHorizontal: 3,
+    alignItems: 'center',
+  },
+  timeNumber: {
+    color: '#60A5FA',
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  timeUnit: {
+    color: '#94A3B8',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  tapArea: {
+    backgroundColor: '#0F172A',
+    paddingVertical: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 6,
+  },
+  counterBigNumber: {
+    color: '#38BDF8',
+    fontSize: 48,
+    fontWeight: '900',
+  },
+  tapHint: {
+    color: '#64748B',
+    fontSize: 12,
+    marginTop: 4,
+  },
+  counterFooterControls: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    gap: 10,
+  },
+  counterMinusBtn: {
+    flex: 1,
+    backgroundColor: '#334155',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  counterMinusText: {
+    color: '#F8FAFC',
+    fontWeight: '700',
+  },
+  counterPlusBtn: {
+    flex: 1,
+    backgroundColor: '#2563EB',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  counterPlusText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  modalContent: {
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  modalHeader: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#F8FAFC',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  input: {
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    padding: 12,
+    color: '#F8FAFC',
+    fontSize: 15,
+    marginBottom: 12,
+  },
+  quickDateBtn: {
+    alignSelf: 'flex-start',
+    marginBottom: 16,
+  },
+  quickDateText: {
+    color: '#60A5FA',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  modalButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 8,
+  },
+  btn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  cancelBtn: {
+    backgroundColor: '#475569',
+  },
+  saveBtn: {
+    backgroundColor: '#2563EB',
+  },
+  btnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 15,
+  },
 });
